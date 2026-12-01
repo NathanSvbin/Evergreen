@@ -1,5 +1,6 @@
 // Fichier de données : id,titre,date,lien,img,description
 const CSV_URL = "assets/data/data.csv";
+const PRIVATE_CSV_URL = "assets/data/catalogue.csv";
 
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -8,7 +9,11 @@ const store = {
   set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
 };
 let ITEMS = [];
-const byId = id => ITEMS.find(x => x.id === id);
+let PRIVATE_ITEMS = [];
+let ALL_ITEMS = [];
+
+const byId = id =>
+  ALL_ITEMS.find(x => x.id === id);
 function toast(m){ const t = $("#toast"); t.textContent = m; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); }
 
 /* ---------- CSV ---------- */
@@ -223,21 +228,58 @@ addEventListener("scroll", () => $("#nav").classList.toggle("solid", scrollY > 6
 
 /* ---------- Démarrage ---------- */
 (async () => {
-  try{
+  try {
+    // Catalogue public
     const r = await fetch(CSV_URL, {cache: "no-cache"});
     if(!r.ok) throw new Error(r.status);
+
     ITEMS = toItems(parseCSV(await r.text()));
-  }catch(e){
+
+    // Catalogue privé
+    try {
+      const p = await fetch(PRIVATE_CSV_URL, {cache: "no-cache"});
+      if(p.ok) {
+        PRIVATE_ITEMS = toItems(parseCSV(await p.text()));
+      }
+    } catch(e) {
+      console.warn("Catalogue privé inaccessible :", e);
+    }
+
+    // Fusion des deux catalogues pour permettre la lecture
+    ALL_ITEMS = [...ITEMS, ...PRIVATE_ITEMS];
+
+  } catch(e) {
     $("#hTitle").textContent = "Catalogue introuvable";
-    $("#hDesc").textContent = "Impossible de lire " + CSV_URL + ". Ouvre le site depuis un serveur web (pas en double-clic sur le fichier) et vérifie le chemin.";
+    $("#hDesc").textContent = "Impossible de lire " + CSV_URL;
     return;
   }
-  if(!ITEMS.length){ $("#hTitle").textContent = "Catalogue vide"; $("#hDesc").textContent = "Colonnes attendues : id,titre,date,lien,img,description."; return; }
-  buildHome(); heroInit();
+
+  if(!ITEMS.length) {
+    $("#hTitle").textContent = "Catalogue vide";
+    $("#hDesc").textContent = "Aucun film public disponible.";
+    return;
+  }
+
+  // Construction du site avec uniquement les films publics
+  buildHome();
+  heroInit();
+
+  // Gestion des liens directs
   const m = location.hash.match(/^#(film|watch)-(.+)$/);
-  if(m){
-    history.replaceState(null, "", location.pathname + location.search);
+
+  if(m) {
     const id = decodeURIComponent(m[2]);
-    m[1] === "film" ? openDetail(id) : play(id);
+
+    if(m[1] === "film") {
+      if(ITEMS.some(x => x.id === id)) {
+        history.replaceState(null, "", location.pathname + location.search);
+        openDetail(id);
+      }
+    } else {
+      if(byId(id)) {
+        history.replaceState(null, "", location.pathname + location.search);
+        play(id);
+      }
+    }
   }
 })();
